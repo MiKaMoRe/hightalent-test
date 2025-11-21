@@ -2,27 +2,19 @@ package main
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 
-	"github.com/joho/godotenv"
+	"github.com/MiKaMoRe/hightalent-test/internal/config"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 func main() {
-	env := os.Getenv("APP_ENV")
-	if env == "dev" {
-		if err := godotenv.Load(); err != nil {
-			log.Fatal("failed to parse env")
-		}
-	}
+	cfg := config.NewConfig()
+	log := setupLogger(cfg.Env)
 
-	dbHost := os.Getenv("POSTGRES_HOST")
-
-	if env == "dev" {
-		dbHost = "localhost"
-	}
+	log.Info("Starting application...")
 
 	dsn := fmt.Sprintf(`
 		host=%s
@@ -31,11 +23,11 @@ func main() {
 		dbname=%s
 		port=%s
 		sslmode=disable`,
-		dbHost,
-		os.Getenv("POSTGRES_USER"),
-		os.Getenv("POSTGRES_PASSWORD"),
-		os.Getenv("POSTGRES_DB"),
-		os.Getenv("POSTGRES_PORT"),
+		cfg.DB.Host,
+		cfg.DB.User,
+		cfg.DB.Pass,
+		cfg.DB.Db,
+		cfg.DB.Port,
 	)
 
 	db, err := gorm.Open(
@@ -43,13 +35,40 @@ func main() {
 		&gorm.Config{},
 	)
 	if err != nil {
-		log.Fatal("failed to connect database: ", err)
+		log.Error(
+			"failed to connect database: ",
+			slog.String("db", err.Error()),
+		)
 	}
 
 	sqlDB, err := db.DB()
 	if err != nil {
-		log.Fatal("failed to get database instance: ", err)
+		log.Error(
+			"failed to get database instance: ",
+			slog.String("db", err.Error()),
+		)
 	}
 
-	log.Println(sqlDB)
+	fmt.Println(sqlDB)
+}
+
+func setupLogger(env string) *slog.Logger {
+	var log *slog.Logger
+
+	switch env {
+	case config.EnvDev:
+		log = slog.New(
+			slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}),
+		)
+	case config.EnvTest:
+		log = slog.New(
+			slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
+		)
+	case config.EnvProd:
+		log = slog.New(
+			slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
+		)
+	}
+
+	return log
 }

@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 CREATE TABLE questions (
-  id INT PRIMARY KEY,
+  id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   text TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

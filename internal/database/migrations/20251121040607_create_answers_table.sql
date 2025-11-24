@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 CREATE TABLE answers (
-  id INT PRIMARY KEY,
+  id BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
   question_id INT NOT NULL,
   user_id INT NOT NULL,
   text TEXT,

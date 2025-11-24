@@ -13,9 +13,18 @@ const (
 	EnvProd = "prod"
 )
 
+const (
+	LogLevelDebug = "debug"
+	LogLevelInfo  = "info"
+	LogLevelWarn  = "warn"
+	LogLevelError = "error"
+)
+
 type Config struct {
-	Env string
-	DB  *DBConfig
+	Env      string
+	LogLevel string
+	AppPort  string
+	DB       *DBConfig
 }
 
 type DBConfig struct {
@@ -48,6 +57,11 @@ func NewConfig() *Config {
 		}
 	}
 
+	logLevel := mustLoad("LOG_LEVEL")
+	if len(logLevel) == 0 {
+		logLevel = LogLevelInfo
+	}
+
 	dbHost := os.Getenv("POSTGRES_HOST")
 
 	if env == EnvDev {
@@ -63,7 +77,9 @@ func NewConfig() *Config {
 	}
 
 	return &Config{
-		Env: env,
-		DB:  dbConfig,
+		Env:      env,
+		LogLevel: logLevel,
+		AppPort:  mustLoad("APP_PORT"),
+		DB:       dbConfig,
 	}
 }

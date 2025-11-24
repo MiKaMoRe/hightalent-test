@@ -1,74 +1,95 @@
 package main
 
 import (
-	"fmt"
-	"log/slog"
+	"context"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
+	"github.com/MiKaMoRe/hightalent-test/internal/app"
 	"github.com/MiKaMoRe/hightalent-test/internal/config"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
+	"github.com/MiKaMoRe/hightalent-test/internal/database"
+	"github.com/MiKaMoRe/hightalent-test/internal/logger"
+	"github.com/MiKaMoRe/hightalent-test/internal/router"
+	"github.com/MiKaMoRe/hightalent-test/pkg/response"
 )
 
 func main() {
 	cfg := config.NewConfig()
-	log := setupLogger(cfg.Env)
 
-	log.Info("Starting application...")
+	logger.MustInit(cfg.Env)
+	logger.Info("Starting application...")
 
-	dsn := fmt.Sprintf(`
-		host=%s
-		user=%s
-		password=%s
-		dbname=%s
-		port=%s
-		sslmode=disable`,
-		cfg.DB.Host,
-		cfg.DB.User,
-		cfg.DB.Pass,
-		cfg.DB.Db,
-		cfg.DB.Port,
-	)
+	if err := database.Connect(cfg); err != nil {
+		logger.Error("Failed to connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			logger.Error("Error closing database connection", "error", err)
+		}
+	}()
 
-	db, err := gorm.Open(
-		postgres.Open(dsn),
-		&gorm.Config{},
-	)
-	if err != nil {
-		log.Error(
-			"failed to connect database: ",
-			slog.String("db", err.Error()),
-		)
+	mux := http.NewServeMux()
+	r := router.NewRouter(mux)
+	c := app.NewContainer(database.DB)
+
+	setupRouting(r, c)
+
+	handler := router.TrailingSlashMiddleware(mux)
+	handler = response.NotFoundMiddleware(handler)
+	server := &http.Server{
+		Addr:    ":" + cfg.AppPort,
+		Handler: handler,
 	}
 
-	sqlDB, err := db.DB()
-	if err != nil {
-		log.Error(
-			"failed to get database instance: ",
-			slog.String("db", err.Error()),
-		)
+	go func() {
+		logger.Info("Server starting on " + cfg.AppPort)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("Server error", "error", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	logger.Info("Shutting down server...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if err := server.Shutdown(ctx); err != nil {
+		logger.Error("Server forced to shutdown", "error", err)
 	}
 
-	fmt.Println(sqlDB)
+	logger.Info("Server exited gracefully")
 }
 
-func setupLogger(env string) *slog.Logger {
-	var log *slog.Logger
+func setupRouting(r *router.Router, c *app.Container) {
+	route := router.NewRoute()
+	route.AddRoute("/questions", func(pattern string, route *router.Route) {
+		r.GET(pattern, c.QuestionHandler.GetAll)
+		r.POST(pattern, c.QuestionHandler.CreateQuestion)
 
-	switch env {
-	case config.EnvDev:
-		log = slog.New(
-			slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}),
-		)
-	case config.EnvTest:
-		log = slog.New(
-			slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
-		)
-	case config.EnvProd:
-		log = slog.New(
-			slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
-		)
-	}
+		route.AddRoute("/{id}", func(pattern string, route *router.Route) {
+			r.GET(pattern, c.QuestionHandler.Get)
+			r.DELETE(pattern, c.QuestionHandler.DeleteQuestion)
 
-	return log
+			route.AddRoute("/answers", func(pattern string, route *router.Route) {
+				r.POST(pattern, c.AnswerHandler.CreateAnswer)
+			})
+		})
+	})
+
+	route.AddRoute("/answers/{id}", func(pattern string, route *router.Route) {
+		r.GET(pattern, c.AnswerHandler.Get)
+		r.DELETE(pattern, c.AnswerHandler.DeleteAnswer)
+	})
+
+	route.AddRoute("/users", func(pattern string, route *router.Route) {
+		r.POST(pattern, c.UserHandler.CreateUser)
+	})
 }

@@ -1,7 +1,9 @@
 # Hightalent Test
-
+Для запуска:
 ```sh
-APP_ENV=dev go run cmd/main.go
+cp .env_example .env
+docker compose up -d
+go run cmd/scripts/main.go migration up
 ```
 
 ```sh

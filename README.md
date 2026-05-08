@@ -1,4 +1,7 @@
 # Hightalent Test
+API-сервис с вопросами и ответам.
+У клиентов есть возможность создавать вопросы и ответы к ним.
+
 Для запуска:
 ```sh
 cp .env_example .env
@@ -24,5 +27,4 @@ curl localhost:8080/questions/1
 curl localhost:8080/answers/1
 curl -X DELETE localhost:8080/answers/1
 curl -X DELETE localhost:8080/questions/1
-```
 ```
